@@ -36,11 +36,14 @@ impl TableHeap {
 
     /// Initializes a new slotted page.
     fn initialize_page(slotted_page: &mut SlottedPage) {
-        let header = slotted_page.header_mut();
-        header.page_type = PageType::TablePage;
-        header.next_page_id = INVALID_PAGE_ID;
-        header.slot_count = 0;
-        header.free_space_pointer = PAGE_SIZE as u16;
+        let header = buffer_pool_manager::page::PageHeader {
+            page_id: 0,
+            page_type: PageType::TablePage,
+            next_page_id: INVALID_PAGE_ID,
+            slot_count: 0,
+            free_space_pointer: PAGE_SIZE as u16,
+        };
+        slotted_page.set_header(&header);
     }
 
     /// Inserts a tuple into the table heap.
@@ -77,7 +80,9 @@ impl TableHeap {
                 Self::initialize_page(&mut new_slotted_page);
 
                 // Link the new page to the current page.
-                slotted_page.header_mut().next_page_id = new_page_id;
+                let mut header = slotted_page.header();
+                header.next_page_id = new_page_id;
+                slotted_page.set_header(&header);
 
                 // Insert the tuple into the new page.
                 if let Some(slot_index) = new_slotted_page.insert_record(&serialized_tuple) {
