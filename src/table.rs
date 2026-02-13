@@ -110,5 +110,20 @@ impl TableHeap {
         let record = slotted_page.get_record(row_id.slot_index);
         Some(Tuple::deserialize(record, &self.schema))
     }
+
+    /// Returns the ID of the first page in the table heap.
+    pub fn first_page_id(&self) -> PageId {
+        self.first_page_id
+    }
+
+    /// Returns a reference to the buffer pool manager.
+    pub fn bpm(&self) -> &Arc<dyn BufferPoolManager> {
+        &self.bpm
+    }
+
+    /// Returns a reference to the schema.
+    pub fn schema(&self) -> &Schema {
+        &self.schema
+    }
 }
 
