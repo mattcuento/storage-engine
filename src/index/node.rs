@@ -23,7 +23,6 @@ use super::key::{IndexKey, KeyType};
 /// - Bytes 11-18: parent_page_id (usize, little-endian)
 /// - Bytes 19-26: (unused padding for alignment)
 /// - Bytes 27+: Keys and child pointers (variable size)
-
 const PAGE_ID_OFFSET: usize = 0;
 const IS_LEAF_OFFSET: usize = 8;
 const KEY_COUNT_OFFSET: usize = 9;
@@ -257,7 +256,7 @@ impl<'a> BPlusTreeNode<'a> {
 
     /// Checks if the node has underflowed (below minimum capacity).
     pub fn is_underflow(&self, max_size: u16) -> bool {
-        let min_size = (max_size + 1) / 2; // Ceiling division
+        let min_size = max_size.div_ceil(2);
         self.key_count() < min_size
     }
 
@@ -318,26 +317,38 @@ impl<'a> BPlusTreeNode<'a> {
         let count = self.key_count() as usize;
         assert!(index <= count, "Insert index out of bounds");
 
-        // Update count first
-        self.set_key_count((count + 1) as u16);
+        let max_key_size = self.key_type.max_size();
 
-        // Shift keys to the right
+        // Step 1: Move the entire children array right by one key's size.
+        // child_offset() places children after all keys, so adding a key shifts the children area.
+        let old_children_base = INTERNAL_DATA_OFFSET + count * max_key_size;
+        let new_children_base = old_children_base + max_key_size;
+        let total_children_bytes = (count + 1) * 8; // count+1 children for count keys
+        self.data.copy_within(
+            old_children_base..old_children_base + total_children_bytes,
+            new_children_base,
+        );
+
+        // Step 2: Shift keys right to make room for new key at index.
         if index < count {
-            let max_key_size = self.key_type.max_size();
             let src_offset = self.key_offset(index);
             let dst_offset = src_offset + max_key_size;
             let bytes_to_move = (count - index) * max_key_size;
             self.data.copy_within(src_offset..src_offset + bytes_to_move, dst_offset);
         }
 
-        // Shift children to the right (n+1 children for n keys)
-        // Need to recalculate offsets after count update
-        let child_offset_src = INTERNAL_DATA_OFFSET + count * self.key_type.max_size() + (index + 1) * 8;
-        let child_offset_dst = child_offset_src + 8;
-        let children_to_move = (count - index) * 8;
-        self.data.copy_within(child_offset_src..child_offset_src + children_to_move, child_offset_dst);
+        // Step 3: Update key_count so child_offset() reflects the new layout.
+        self.set_key_count((count + 1) as u16);
 
-        // Insert the new key and child
+        // Step 4: Shift children right within the new children area to make room for right_child.
+        if index < count {
+            let child_src = new_children_base + (index + 1) * 8;
+            let child_dst = child_src + 8;
+            let children_bytes = (count - index) * 8;
+            self.data.copy_within(child_src..child_src + children_bytes, child_dst);
+        }
+
+        // Step 5: Write the new key and right child.
         self.set_key(index, key);
         self.set_child(index + 1, right_child);
     }

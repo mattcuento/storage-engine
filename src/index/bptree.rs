@@ -157,7 +157,6 @@ impl BPlusTree {
             root_node.is_full(self.internal_max_size)
         };
 
-        drop(root_node);
         drop(root_guard);
 
         if root_is_full {
@@ -192,7 +191,6 @@ impl BPlusTree {
             Ok(())
         } else {
             // Leaf is full, need to split
-            drop(leaf_node);
             drop(leaf_guard);
             self.split_leaf_and_insert(leaf_page_id, key, value)
         }
@@ -234,7 +232,6 @@ impl BPlusTree {
         );
 
         let old_root_is_leaf = old_root_node.is_leaf();
-        drop(old_root_node);
         drop(old_root_guard);
 
         // Split the old root
@@ -258,16 +255,13 @@ impl BPlusTree {
         let mut old_root_node = BPlusTreeNode::new(old_root_guard.deref_mut(), self.key_type.clone());
         old_root_node.set_parent_page_id(new_root_page_id);
 
-        drop(old_root_node);
         drop(old_root_guard);
 
         let mut new_page_guard = self.bpm.fetch_page(new_page_id)?;
         let mut new_node = BPlusTreeNode::new(new_page_guard.deref_mut(), self.key_type.clone());
         new_node.set_parent_page_id(new_root_page_id);
 
-        drop(new_node);
         drop(new_page_guard);
-        drop(new_root_node);
         drop(new_root_guard);
 
         // Update metadata with new root
@@ -324,9 +318,7 @@ impl BPlusTree {
 
         // Update next leaf's prev pointer
         if old_next != INVALID_PAGE_ID {
-            drop(old_node);
             drop(old_leaf_guard);
-            drop(new_node);
             drop(new_leaf_guard);
 
             let mut next_guard = self.bpm.fetch_page(old_next)?;
@@ -375,20 +367,19 @@ impl BPlusTree {
         old_node.set_key_count(split_point as u16);
 
         // Update children's parent pointers
+        #[allow(unused_assignments)]
         for i in 0..=new_node.key_count() as usize {
             let child_page_id = new_node.get_child(i);
-            drop(old_node);
             drop(old_internal_guard);
-            drop(new_node);
             drop(new_internal_guard);
 
             let mut child_guard = self.bpm.fetch_page(child_page_id)?;
             let mut child_node = BPlusTreeNode::new(child_guard.deref_mut(), self.key_type.clone());
             child_node.set_parent_page_id(new_internal_page_id);
 
-            drop(child_node);
             drop(child_guard);
 
+            // Refetch for next iteration (unused on last iteration, but needed for loop to compile)
             old_internal_guard = self.bpm.fetch_page(internal_page_id)?;
             old_node = BPlusTreeNode::new(old_internal_guard.deref_mut(), self.key_type.clone());
             new_internal_guard = self.bpm.fetch_page(new_internal_page_id)?;
@@ -424,7 +415,6 @@ impl BPlusTree {
         target_node.insert_at(insert_index, &key, value);
         let parent_page_id = target_node.parent_page_id();
 
-        drop(target_node);
         drop(target_guard);
 
         // Insert split key into parent
@@ -456,13 +446,11 @@ impl BPlusTree {
             Ok(())
         } else {
             // Parent is full, need to split
-            drop(parent_node);
             drop(parent_guard);
 
             // TODO: Implement parent split and recursive insertion
             // For now, return an error
-            Err(BpmError::IoError(std::io::Error::new(
-                std::io::ErrorKind::Other,
+            Err(BpmError::IoError(std::io::Error::other(
                 "Parent split not yet implemented",
             )))
         }

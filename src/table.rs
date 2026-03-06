@@ -21,6 +21,11 @@ pub struct TableHeap {
 }
 
 impl TableHeap {
+    /// Opens an existing table heap using a known first page.
+    pub fn open(bpm: Arc<dyn BufferPoolManager>, schema: Schema, first_page_id: PageId) -> Self {
+        Self { bpm, first_page_id, schema }
+    }
+
     /// Creates a new table heap.
     pub fn new(bpm: Arc<dyn BufferPoolManager>, schema: Schema) -> Self {
         // Allocate a new page for the table heap.
