@@ -2,14 +2,17 @@
 use buffer_pool_manager::disk_manager::DiskManager;
 use std::sync::Arc;
 use std::fs;
+use std::path::Path;
 use buffer_pool_manager::concurrent::ConcurrentBufferPoolManager;
 use storage_engine::table::TableHeap;
 use storage_engine::tuple::{Column, Schema, Tuple, Type, Value};
 
 #[test]
 fn test_table_heap_insert_get() {
-    let db_file = "test_table_heap_insert_get.db";
-    let disk_manager = Arc::new(DiskManager::new(db_file, false).unwrap());
+    let dir = "test_table_heap_insert_get_dir";
+    let table_id: u32 = 1;
+    let disk_manager = Arc::new(DiskManager::new(Path::new(dir), false).unwrap());
+    disk_manager.register_table(table_id, "heap").unwrap();
     let bpm = Arc::new(ConcurrentBufferPoolManager::new(10, disk_manager));
 
     let schema = Schema {
@@ -27,7 +30,7 @@ fn test_table_heap_insert_get() {
         ],
     };
 
-    let table_heap = TableHeap::new(bpm.clone(), schema.clone());
+    let table_heap = TableHeap::new(bpm.clone(), schema.clone(), table_id);
 
     let tuple1 = Tuple {
         values: vec![
@@ -52,5 +55,5 @@ fn test_table_heap_insert_get() {
     assert_eq!(tuple1.values, retrieved_tuple1.values);
     assert_eq!(tuple2.values, retrieved_tuple2.values);
 
-    fs::remove_file(db_file).unwrap();
+    fs::remove_dir_all(dir).unwrap();
 }

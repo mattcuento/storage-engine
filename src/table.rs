@@ -18,25 +18,25 @@ pub struct TableHeap {
     bpm: Arc<dyn BufferPoolManager>,
     first_page_id: PageId,
     schema: Schema,
+    table_id: u32,
 }
 
 impl TableHeap {
     /// Opens an existing table heap using a known first page.
-    pub fn open(bpm: Arc<dyn BufferPoolManager>, schema: Schema, first_page_id: PageId) -> Self {
-        Self { bpm, first_page_id, schema }
+    pub fn open(bpm: Arc<dyn BufferPoolManager>, schema: Schema, first_page_id: PageId, table_id: u32) -> Self {
+        Self { bpm, first_page_id, schema, table_id }
     }
 
     /// Creates a new table heap.
-    pub fn new(bpm: Arc<dyn BufferPoolManager>, schema: Schema) -> Self {
-        // Allocate a new page for the table heap.
+    pub fn new(bpm: Arc<dyn BufferPoolManager>, schema: Schema, table_id: u32) -> Self {
         let first_page_id = {
-            let mut first_page = bpm.new_page().expect("Failed to create a new page");
+            let mut first_page = bpm.new_page(table_id).expect("Failed to create a new page");
             let page_id = first_page.page_id();
             let mut slotted_page = SlottedPage::new(first_page.deref_mut());
             Self::initialize_page(&mut slotted_page);
             page_id
         };
-        Self { bpm, first_page_id, schema }
+        Self { bpm, first_page_id, schema, table_id }
     }
 
     /// Initializes a new slotted page.
@@ -74,9 +74,8 @@ impl TableHeap {
             // If there is not enough space, go to the next page.
             let next_page_id = slotted_page.header().next_page_id;
             if next_page_id == INVALID_PAGE_ID {
-                // This is the last page, and it's full.
-                // Allocate a new page.
-                let mut new_page_guard = match self.bpm.new_page() {
+                // This is the last page, and it's full. Allocate a new page.
+                let mut new_page_guard = match self.bpm.new_page(self.table_id) {
                     Ok(guard) => guard,
                     Err(_) => return None,
                 };
@@ -89,14 +88,12 @@ impl TableHeap {
                 header.next_page_id = new_page_id;
                 slotted_page.set_header(&header);
 
-                // Insert the tuple into the new page.
                 if let Some(slot_index) = new_slotted_page.insert_record(&serialized_tuple) {
                     return Some(RowId {
                         page_id: new_page_id,
                         slot_index,
                     });
                 } else {
-                    // This should not happen, as the new page should have enough space.
                     return None;
                 }
             } else {
@@ -131,4 +128,3 @@ impl TableHeap {
         &self.schema
     }
 }
-

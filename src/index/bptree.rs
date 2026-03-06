@@ -21,21 +21,22 @@ pub struct BPlusTree {
     key_type: KeyType,
     leaf_max_size: u16,
     internal_max_size: u16,
+    table_id: u32,
 }
 
 impl BPlusTree {
     /// Creates a new B+ tree index.
     ///
     /// Allocates a metadata page and initializes an empty tree with a root leaf node.
-    pub fn new(bpm: Arc<dyn BufferPoolManager>, key_type: KeyType) -> Result<Self, BpmError> {
+    pub fn new(bpm: Arc<dyn BufferPoolManager>, key_type: KeyType, table_id: u32) -> Result<Self, BpmError> {
         // Create metadata page
-        let mut metadata_page = bpm.new_page()?;
+        let mut metadata_page = bpm.new_page(table_id)?;
         let metadata_page_id = metadata_page.page_id();
 
         let mut metadata = IndexMetadata::new(key_type.clone());
 
         // Create root leaf node
-        let mut root_page = bpm.new_page()?;
+        let mut root_page = bpm.new_page(table_id)?;
         let root_page_id = root_page.page_id();
         metadata.root_page_id = root_page_id;
 
@@ -57,11 +58,12 @@ impl BPlusTree {
             key_type: metadata.key_type,
             leaf_max_size: metadata.leaf_max_size,
             internal_max_size: metadata.internal_max_size,
+            table_id,
         })
     }
 
     /// Opens an existing B+ tree index from a metadata page.
-    pub fn open(bpm: Arc<dyn BufferPoolManager>, metadata_page_id: PageId) -> Result<Self, BpmError> {
+    pub fn open(bpm: Arc<dyn BufferPoolManager>, metadata_page_id: PageId, table_id: u32) -> Result<Self, BpmError> {
         let metadata = {
             let metadata_page = bpm.fetch_page(metadata_page_id)?;
             IndexMetadata::deserialize(metadata_page.deref())
@@ -73,6 +75,7 @@ impl BPlusTree {
             key_type: metadata.key_type,
             leaf_max_size: metadata.leaf_max_size,
             internal_max_size: metadata.internal_max_size,
+            table_id,
         })
     }
 
@@ -242,7 +245,7 @@ impl BPlusTree {
         };
 
         // Create new root
-        let mut new_root_guard = self.bpm.new_page()?;
+        let mut new_root_guard = self.bpm.new_page(self.table_id)?;
         let new_root_page_id = new_root_guard.page_id();
         let mut new_root_node = BPlusTreeNode::new(new_root_guard.deref_mut(), self.key_type.clone());
 
@@ -275,7 +278,7 @@ impl BPlusTree {
     /// Returns the split key (first key of new node) and the new page ID.
     fn split_leaf(&self, leaf_page_id: PageId) -> Result<(IndexKey, PageId), BpmError> {
         let mut old_leaf_guard = self.bpm.fetch_page(leaf_page_id)?;
-        let mut new_leaf_guard = self.bpm.new_page()?;
+        let mut new_leaf_guard = self.bpm.new_page(self.table_id)?;
         let new_leaf_page_id = new_leaf_guard.page_id();
 
         let mut old_node = BPlusTreeNode::new(old_leaf_guard.deref_mut(), self.key_type.clone());
@@ -340,7 +343,7 @@ impl BPlusTree {
     /// Splits an internal node.
     fn split_internal(&self, internal_page_id: PageId) -> Result<(IndexKey, PageId), BpmError> {
         let mut old_internal_guard = self.bpm.fetch_page(internal_page_id)?;
-        let mut new_internal_guard = self.bpm.new_page()?;
+        let mut new_internal_guard = self.bpm.new_page(self.table_id)?;
         let new_internal_page_id = new_internal_guard.page_id();
 
         let mut old_node = BPlusTreeNode::new(old_internal_guard.deref_mut(), self.key_type.clone());
@@ -495,38 +498,43 @@ mod tests {
     use buffer_pool_manager::actor::ActorBufferPoolManager;
     use buffer_pool_manager::disk_manager::DiskManager;
     use std::fs;
+    use std::path::Path;
+
+    const TABLE_ID: u32 = 1;
+
+    fn setup_bpm(dir: &str) -> Arc<ActorBufferPoolManager> {
+        let path = Path::new(dir);
+        let dm = Arc::new(DiskManager::new(path, false).unwrap());
+        dm.register_table(TABLE_ID, "idx").unwrap();
+        Arc::new(ActorBufferPoolManager::new(10, dm))
+    }
 
     #[test]
     fn test_bptree_create_and_search() {
-        let db_file = "test_bptree_create.db";
-        let disk_manager = Arc::new(DiskManager::new(db_file, false).unwrap());
-        let bpm = Arc::new(ActorBufferPoolManager::new(10, disk_manager));
+        let dir = "test_bptree_create_dir";
+        let bpm = setup_bpm(dir);
 
-        let tree = BPlusTree::new(bpm.clone(), KeyType::Integer).unwrap();
+        let tree = BPlusTree::new(bpm.clone(), KeyType::Integer, TABLE_ID).unwrap();
 
-        // Search in empty tree
         assert_eq!(tree.search(&IndexKey::Integer(42)).unwrap(), None);
 
-        fs::remove_file(db_file).unwrap();
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn test_bptree_simple_insert_and_search() {
-        let db_file = "test_bptree_insert.db";
-        let disk_manager = Arc::new(DiskManager::new(db_file, false).unwrap());
-        let bpm = Arc::new(ActorBufferPoolManager::new(10, disk_manager));
+        let dir = "test_bptree_insert_dir";
+        let bpm = setup_bpm(dir);
 
-        let tree = BPlusTree::new(bpm.clone(), KeyType::Integer).unwrap();
+        let tree = BPlusTree::new(bpm.clone(), KeyType::Integer, TABLE_ID).unwrap();
 
-        // Insert a few keys
         let key1 = IndexKey::Integer(10);
         let val1 = RowId { page_id: 100, slot_index: 0 };
         tree.insert(key1.clone(), val1).unwrap();
 
-        // Search for the key
         assert_eq!(tree.search(&key1).unwrap(), Some(val1));
         assert_eq!(tree.search(&IndexKey::Integer(20)).unwrap(), None);
 
-        fs::remove_file(db_file).unwrap();
+        fs::remove_dir_all(dir).unwrap();
     }
 }

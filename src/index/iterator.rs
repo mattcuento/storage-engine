@@ -111,21 +111,23 @@ mod tests {
     use buffer_pool_manager::actor::ActorBufferPoolManager;
     use buffer_pool_manager::disk_manager::DiskManager;
     use std::fs;
+    use std::path::Path;
 
     #[test]
     fn test_iterator_empty_tree() {
-        let db_file = "test_iterator_empty.db";
-        let disk_manager = Arc::new(DiskManager::new(db_file, false).unwrap());
-        let bpm = Arc::new(ActorBufferPoolManager::new(10, disk_manager));
+        let dir = "test_iterator_empty_dir";
+        let table_id: u32 = 1;
+        let dm = Arc::new(DiskManager::new(Path::new(dir), false).unwrap());
+        dm.register_table(table_id, "idx").unwrap();
+        let bpm = Arc::new(ActorBufferPoolManager::new(10, dm));
 
-        let tree = BPlusTree::new(bpm.clone(), KeyType::Integer).unwrap();
+        let tree = BPlusTree::new(bpm.clone(), KeyType::Integer, table_id).unwrap();
 
-        // Get leftmost leaf for iteration
         let leftmost = tree.find_leftmost_leaf().unwrap();
         let mut iter = BPlusTreeIterator::full_scan(bpm, leftmost, KeyType::Integer);
 
         assert!(iter.next().is_none());
 
-        fs::remove_file(db_file).unwrap();
+        fs::remove_dir_all(dir).unwrap();
     }
 }
